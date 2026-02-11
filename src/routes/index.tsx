@@ -1,3 +1,10 @@
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import { createServerFn, useServerFn } from '@tanstack/react-start'
+import { EditIcon, ListTodoIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import * as zod from 'zod'
+import { eq } from 'drizzle-orm'
+
+import { ActionButton } from '@/components/ui/action-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -19,9 +26,7 @@ import {
 } from '@/components/ui/table'
 import { db } from '@/db'
 import { cn } from '@/lib/utils'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { createServerFn } from '@tanstack/react-start'
-import { EditIcon, ListTodoIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { todos } from '@/db/schema'
 
 const serverFn = createServerFn({ method: 'GET' }).handler(async () => {
   return db.query.todos.findMany()
@@ -74,6 +79,25 @@ function formatDate(date: Date) {
   return formatter.format(date)
 }
 
+const deleteServerFn = createServerFn({ method: 'POST' })
+  .inputValidator(zod.object({ id: zod.string().min(1) }))
+  .handler(({ data }) => {
+    db.delete(todos).where(eq(todos.id, data.id))
+
+    return { error: false }
+  })
+
+const toggleServerFn = createServerFn({ method: 'POST' })
+  .inputValidator(
+    zod.object({ id: zod.string().min(1), isComplete: zod.boolean() }),
+  )
+  .handler(({ data }) => {
+    console.log('toggling', data)
+    db.update(todos)
+      .set({ isComplete: data.isComplete })
+      .where(eq(todos.id, data.id))
+  })
+
 type Todo = {
   id: string
   title: string
@@ -83,6 +107,10 @@ type Todo = {
 }
 
 function TodoListTable({ todos }: { todos: Todo[] }) {
+  const deleteFn = useServerFn(deleteServerFn)
+  const toggleFn = useServerFn(toggleServerFn)
+  const router = useRouter()
+
   if (todos.length === 0) {
     return (
       <Empty className="border border-dashed">
@@ -117,7 +145,19 @@ function TodoListTable({ todos }: { todos: Todo[] }) {
       </TableHeader>
       <TableBody>
         {todos.map((todo) => (
-          <TableRow key={todo.id}>
+          <TableRow
+            key={todo.id}
+            onClick={async (e) => {
+              const target = e.target as HTMLElement
+
+              if (target.closest('[data-actions]')) return
+
+              await toggleFn({
+                data: { id: todo.id, isComplete: !todo.isComplete },
+              })
+              router.invalidate()
+            }}
+          >
             <TableCell>
               <Checkbox checked={todo.isComplete} />
             </TableCell>
@@ -132,16 +172,25 @@ function TodoListTable({ todos }: { todos: Todo[] }) {
             <TableCell className="text-sm text-muted-foreground">
               {formatDate(todo.createdAt)}
             </TableCell>
-            <TableCell>
+            <TableCell data-actions>
               <div className="flex items-center justify-end gap-1">
                 <Button asChild variant="ghost" size="icon-sm">
                   <Link to="/todos/$id/edit" params={{ id: todo.id }}>
                     <EditIcon />
                   </Link>
                 </Button>
-                <Button variant="destructive" size="icon-sm">
+                <ActionButton
+                  action={async () => {
+                    const res = deleteFn({ data: { id: todo.id } })
+                    router.invalidate()
+                    return res
+                  }}
+                  variant="destructive"
+                  size="icon-sm"
+                  requireAreYouSure
+                >
                   <Trash2Icon />
-                </Button>
+                </ActionButton>
               </div>
             </TableCell>
           </TableRow>

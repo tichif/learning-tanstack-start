@@ -23,9 +23,8 @@ const updateTodo = createServerFn({ method: 'POST' })
   .inputValidator(
     zod.object({ name: zod.string().min(1), id: zod.string().min(1) }),
   )
-  .handler(async ({ data }) => {
-    console.log('Updating todo with id:', data.id, 'and name:', data.name)
-    await db.update(todos).set(data).where(eq(todos.id, data.id))
+  .handler(({ data }) => {
+    db.update(todos).set(data).where(eq(todos.id, data.id))
 
     throw redirect({ to: '/' })
   })
